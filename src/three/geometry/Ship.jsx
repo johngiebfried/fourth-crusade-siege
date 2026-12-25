@@ -16,8 +16,9 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { PALETTE } from '../palette.js'
 import { nameLabelTexture } from '../textures.js'
-import { buildHull, buildMast, buildFlyingBridge, buildGangway } from './shipBuilder.js'
+import { buildHull, buildOars, buildMast, buildFlyingBridge, buildGangway } from './shipBuilder.js'
 import { factionFlagTexture } from '../factions.js'
+import { FlagMaterial } from './Materials.jsx'
 import { ShipWash } from './Field.jsx'
 
 const BEAM = 1.9
@@ -52,7 +53,7 @@ const MAST_TOP_Y = MAST_BASE_Y + MAST_HEIGHT * 0.86
  */
 function buildShipGeometry() {
   const parts = []
-  const hull = buildHull({ length: 5.2, beam: BEAM, depth: 1.5 })
+  const hull = buildHull({ length: 5.2, beam: BEAM, depth: 1.5, oars: false })
   const mast = buildMast({ height: MAST_HEIGHT, beam: BEAM })
 
   for (const z of [0, PAIR_GAP]) {
@@ -127,6 +128,16 @@ export function Ship({
   const placed = useRef(false)
 
   const shipGeometry = useMemo(() => buildShipGeometry(), [])
+  const oarGeometry = useMemo(() => {
+    const oars = buildOars({ length: 5.2, beam: BEAM, depth: 1.5 })
+    const pair = [oars, oars.clone().translate(0, 0, PAIR_GAP)]
+    const merged = mergeGeometries(pair, false)
+    pair.forEach((g) => g.dispose())
+    merged.computeVertexNormals()
+    return merged
+  }, [])
+  const oars = useRef()
+  const pull = useRef(0)
   const gangway = useMemo(() => buildGangway({ length: gangwayLength, width: 1.15 }), [gangwayLength])
   const venetianFlag = useMemo(() => factionFlagTexture('Venetian'), [])
 
@@ -153,11 +164,17 @@ export function Ship({
       // the head and goes down. Nothing fades.
       sinkClock.current += delta
       const p = Math.min(1, sinkClock.current / SINK_SECONDS)
-      const eased = p * p
+      // Struck, she shudders and settles lower in the water, wallowing — and
+      // only then lists and goes. Going straight under read as a lift going
+      // down rather than as a ship filling.
+      const settle = Math.min(1, p / 0.42)
+      const go = Math.max(0, (p - 0.36) / 0.64)
+      const eased = go * go
+      const wallow = Math.sin(sinkClock.current * 5) * 0.06 * (1 - go)
       if (listRef.current) {
-        listRef.current.rotation.z = -eased * 0.62
-        listRef.current.rotation.x = eased * 0.22
-        listRef.current.position.y = target.y - eased * 5.2
+        listRef.current.rotation.z = wallow - settle * 0.1 - eased * 0.62
+        listRef.current.rotation.x = wallow * 0.6 + settle * 0.05 + eased * 0.3
+        listRef.current.position.y = target.y - settle * 0.55 - eased * 6.0
       }
     } else {
       // Riding the swell.
@@ -166,6 +183,14 @@ export function Ship({
         listRef.current.rotation.z = Math.sin(t * 0.7 + target.z) * 0.035
         listRef.current.rotation.x = Math.sin(t * 0.55) * 0.02
       }
+    }
+
+    if (oars.current) {
+      // Dip, pull, lift, reach: the whole bank in time.
+      pull.current += delta * 3.6 * (sinking ? 0 : moving > 0.5 ? 1 : 0)
+      const reach = moving > 0.5 && !sinking ? 1 : 0.12
+      oars.current.position.x = Math.cos(pull.current) * 0.38 * reach
+      oars.current.position.y = Math.sin(pull.current) * 0.2 * reach
     }
 
     if (rampRef.current) {
@@ -218,6 +243,10 @@ export function Ship({
           <meshLambertMaterial vertexColors flatShading />
         </mesh>
 
+        <mesh ref={oars} geometry={oarGeometry} castShadow>
+          <meshLambertMaterial vertexColors flatShading />
+        </mesh>
+
         {/* The fleet is Venetian whoever commands the ship — Venice built and
             crewed it, and the contract that put the army aboard was hers. Both
             mast-heads fly her colours. */}
@@ -228,12 +257,8 @@ export function Ship({
               <meshLambertMaterial color={PALETTE.rigging} />
             </mesh>
             <mesh position={[0.42, 0, 0]}>
-              <planeGeometry args={[0.84, 0.6]} />
-              <meshBasicMaterial
-                map={venetianFlag}
-                side={THREE.DoubleSide}
-                toneMapped={false}
-              />
+              <planeGeometry args={[0.84, 0.6, 8, 2]} />
+              <FlagMaterial map={venetianFlag} width={0.84} />
             </mesh>
           </group>
         ))}

@@ -131,10 +131,10 @@ export function Die({ position = [0, 0, 0], value = 6, rolling = true, onSettle,
       <group ref={mesh}>
         <mesh castShadow>
           <boxGeometry args={[1, 1, 1]} />
-          <meshLambertMaterial color="#f2ead8" flatShading />
+          <meshLambertMaterial color="#eadbb8" flatShading />
         </mesh>
         <mesh geometry={pipGeometry}>
-          <meshLambertMaterial color="#3a2b22" />
+          <meshLambertMaterial color="#2a1c14" />
         </mesh>
       </group>
     </group>

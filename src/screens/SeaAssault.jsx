@@ -17,6 +17,9 @@ import { PerspectiveCamera } from '@react-three/drei'
 import * as THREE from 'three'
 import { SeaTerrain } from '../three/SeaScene.jsx'
 import { buildGarrison } from '../three/geometry/garrisonBuilder.js'
+import { FlagMaterial } from '../three/geometry/Materials.jsx'
+import { moveCamera } from '../three/CameraMove.js'
+import { GarrisonMesh, LadderDefenders } from '../three/geometry/Defenders.jsx'
 import {
   SEA_LANE,
   SEA_HEIGHTS,
@@ -115,8 +118,8 @@ function TowerFlag({ z, faction }) {
       </mesh>
       <group ref={ref} rotation={[0, -0.5, 0]}>
         <mesh position={[0.58, 0, 0]}>
-          <planeGeometry args={[1.16, 0.84]} />
-          <meshBasicMaterial map={texture} side={THREE.DoubleSide} toneMapped={false} />
+          <planeGeometry args={[1.16, 0.84, 8, 2]} />
+          <FlagMaterial map={texture} width={1.16} />
         </mesh>
       </group>
     </group>
@@ -167,8 +170,9 @@ function crewPosition(level, shipPos, slotOnShip, crewCount, slotOverall, overal
  *
  * Numbers live in `three/lane.js`, where the scene checks can reach them.
  */
-function CameraRig({ focus }) {
+function CameraRig({ focus, watch }) {
   const camRef = useRef()
+  const look = useRef(null)
   const size = useThree((state) => state.size)
   const scene = useThree((state) => state.scene)
   const aspect = Math.max(0.5, size.width / Math.max(1, size.height))
@@ -191,10 +195,8 @@ function CameraRig({ focus }) {
   useFrame((_, delta) => {
     const cam = camRef.current
     if (!cam) return
-    cam.position.x = THREE.MathUtils.damp(cam.position.x, frame.pos.x, 1.1, delta)
-    cam.position.y = THREE.MathUtils.damp(cam.position.y, frame.pos.y, 1.1, delta)
-    cam.position.z = THREE.MathUtils.damp(cam.position.z, frame.pos.z, 1.1, delta)
-    cam.lookAt(frame.look)
+    if (!look.current) look.current = frame.look.clone()
+    moveCamera(cam, look.current, frame, watch, 1.3, delta)
 
     if (scene.fog) {
       const d = cam.position.distanceTo(frame.look)
@@ -215,13 +217,14 @@ function CameraRig({ focus }) {
   )
 }
 
-function Lighting() {
+function Lighting({ round = 1 }) {
+  const late = round > 1
   return (
     <>
       <directionalLight
-        position={[-34, 30, 18]}
-        intensity={1.6}
-        color="#fff1d6"
+        position={late ? [-60, 24, 64] : [-58, 42, 60]}
+        intensity={late ? 2.0 : 2.1}
+        color={late ? '#ffb478' : '#ffe0ae'}
         castShadow
         shadow-mapSize={[shadowMapSize(), shadowMapSize()]}
         shadow-camera-left={-52}
@@ -229,11 +232,11 @@ function Lighting() {
         shadow-camera-top={52}
         shadow-camera-bottom={-52}
         shadow-camera-near={1}
-        shadow-camera-far={180}
+        shadow-camera-far={240}
       />
-      <hemisphereLight args={['#cddceb', '#4a5a5e', 0.62]} />
-      <ambientLight intensity={0.3} />
-      <Atmosphere mood="horn" near={34} far={150} radius={420} />
+      <hemisphereLight args={late ? ['#a9aecb', '#565664', 0.8] : ['#bcd2ec', '#4a5a5e', 0.56]} />
+      <ambientLight intensity={0.2} />
+      <Atmosphere mood={late ? 'late' : 'horn'} near={34} far={150} radius={420} />
     </>
   )
 }
@@ -262,14 +265,12 @@ function ContactGarrison({ zFrom, zTo, active }) {
     [zFrom, zTo]
   )
   if (!active) return null
-  return (
-    <mesh geometry={geometry} castShadow>
-      <meshLambertMaterial vertexColors flatShading />
-    </mesh>
-  )
+  return <GarrisonMesh geometry={geometry} />
 }
 
 function SeaScene({
+  round,
+  repulse,
   ships,
   crew,
   towerFlags,
@@ -283,8 +284,8 @@ function SeaScene({
 }) {
   return (
     <>
-      <CameraRig focus={focus} />
-      <Lighting />
+      <CameraRig focus={focus} watch={activeRoll?.watch} />
+      <Lighting round={round} />
       <SeaTerrain />
 
       {/* A contingent's colours over the tower nearest where it got up. */}
@@ -294,6 +295,9 @@ function SeaScene({
 
       {/* Smoke still standing over the city from the fires of the first
           assault, the year before. */}
+      {repulse && (
+        <LadderDefenders key={repulse.key} position={repulse.position} aim={repulse.aim} phase={repulse.phase} />
+      )}
       <ContactGarrison zFrom={contact.from} zTo={contact.to} active={contact.active} />
 
       <Smoke
@@ -337,6 +341,7 @@ function SeaScene({
           bearer={c.bearer}
           travelSpeed={c.onBridge ? 1.5 : SHIP_DAMP}
           highlight={c.highlight}
+          gait={Boolean(c.onBridge)}
           muted={c.muted}
           onClick={() => onCrewClick(c.id)}
         />
@@ -357,7 +362,7 @@ function SeaScene({
           position={activeRoll.diePosition}
           value={activeRoll.entry.roll}
           rolling={activeRoll.phase === 'tumbling'}
-          scale={1.3}
+          scale={1.8}
         />
       )}
     </>
@@ -366,7 +371,7 @@ function SeaScene({
 
 /* ------------------------------------------------------------- the screen */
 
-export default function SeaAssault({ sea, stages, onComplete }) {
+export default function SeaAssault({ sea, stages, round = 1, onComplete }) {
   const [sailedIn, setSailedIn] = useState(false)
   const [stageIndex, setStageIndex] = useState(0)
   const [resolvedIds, setResolvedIds] = useState(() => new Set())
@@ -381,6 +386,8 @@ export default function SeaAssault({ sea, stages, onComplete }) {
   const [dissolvingIds, setDissolvingIds] = useState(() => new Set())
   const [goneIds, setGoneIds] = useState(() => new Set())
   const [activeRoll, setActiveRoll] = useState(null)
+  // The defenders at the head of the plank the current man is coming over.
+  const [repulse, setRepulse] = useState(null)
   const [bursts, setBursts] = useState([])
   const [splashes, setSplashes] = useState([])
   const [busy, setBusy] = useState(false)
@@ -615,6 +622,7 @@ export default function SeaAssault({ sea, stages, onComplete }) {
       setActiveRoll({
         entry,
         phase: 'tumbling',
+        watch: [SEA_LANE.approachX, 3, pos[2] + PAIR_MID],
         diePosition: [SEA_LANE.approachX + 2.4, 7.2, pos[2] + PAIR_MID + 3.6],
       })
 
@@ -665,10 +673,20 @@ export default function SeaAssault({ sea, stages, onComplete }) {
       setBusy(true)
       const view = crewViews.find((c) => c.id === playerId)
       const pos = view ? view.position : [SEA_LANE.approachX, 3, 0]
+      if (stage.key === 'boarding') {
+        const shipZ = shipPosById.get(roster.get(playerId)?.shipId)?.[2] ?? pos[2]
+        setRepulse({
+          key: playerId,
+          phase: 'fight',
+          aim: pos,
+          position: [SEA_LANE.wallX - 0.2, SEA_HEIGHTS.wall, boardingSpot(shipZ)[2]],
+        })
+      }
 
       setActiveRoll({
         entry,
         phase: 'tumbling',
+        watch: [pos[0] + 2, pos[1] + 2, pos[2]],
         diePosition: [pos[0] + 1.6, pos[1] + 2.1, pos[2] + 2.6],
       })
 
@@ -682,7 +700,10 @@ export default function SeaAssault({ sea, stages, onComplete }) {
             // read as a jump across open water.
             setLevels((l) => ({ ...l, [playerId]: 'bridge' }))
             setTimeout(
-              () => setLevels((l) => ({ ...l, [playerId]: 'wall' })),
+              () => {
+                setLevels((l) => ({ ...l, [playerId]: 'wall' }))
+                setRepulse((r) => r && { ...r, phase: 'overrun' })
+              },
               BEAT.climb
             )
           } else {
@@ -690,6 +711,7 @@ export default function SeaAssault({ sea, stages, onComplete }) {
           }
         } else {
           setDissolvingIds((d) => new Set(d).add(playerId))
+          setRepulse((r) => r && { ...r, phase: 'repel' })
           setBursts((b) => [...b, { key: `${playerId}-${Date.now()}`, position: pos }])
         }
         setResolvedIds((r) => new Set(r).add(playerId))
@@ -705,11 +727,12 @@ export default function SeaAssault({ sea, stages, onComplete }) {
           })
         }
         setActiveRoll(null)
+        setRepulse(null)
         setBusy(false)
         finishIfStageDone(playerId)
       }, BEAT.tumble + BEAT.hold + BEAT.resolve)
     },
-    [busy, stage, resolvedIds, crewViews, finishIfStageDone]
+    [busy, stage, resolvedIds, crewViews, finishIfStageDone, roster, shipPosById]
   )
 
   // Space or Enter takes the next in the stage's own order. During the
@@ -791,6 +814,8 @@ export default function SeaAssault({ sea, stages, onComplete }) {
     <div className="relative h-screen w-screen overflow-hidden" style={{ background: '#1c1512' }}>
       <Canvas shadows dpr={DPR} gl={RENDERER_PROPS} onCreated={configureRenderer}>
         <SeaScene
+          round={round}
+          repulse={repulse}
           ships={shipViews}
           crew={crew}
           towerFlags={towerFlags}

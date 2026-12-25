@@ -12,6 +12,16 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { PALETTE } from './palette.js'
+import { FlagMaterial, SeaMaterial } from './geometry/Materials.jsx'
+import {
+  CloudShadows,
+  Gulls,
+  HearthSmoke,
+  PlaceNames,
+  Sails,
+  Shallows,
+  WallPennons,
+} from './PanoramaLife.jsx'
 import { buildBandedWall, buildTower } from './geometry/wallBuilder.js'
 import {
   ASIA,
@@ -46,7 +56,7 @@ function Water() {
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.25, -20]} receiveShadow>
       <planeGeometry args={[420, 380]} />
-      <meshLambertMaterial color={PALETTE.hornWater} />
+      <SeaMaterial color={PALETTE.hornWater} />
     </mesh>
   )
 }
@@ -299,8 +309,8 @@ function ImperialBanner({ height = 2.4 }) {
         <meshLambertMaterial color="#4a3a2a" />
       </mesh>
       <mesh position={[0.7, height - 0.5, 0]}>
-        <planeGeometry args={[1.3, 0.9]} />
-        <meshLambertMaterial color={PALETTE.byzantinePurple} side={THREE.DoubleSide} />
+        <planeGeometry args={[1.3, 0.9, 8, 2]} />
+        <FlagMaterial color={PALETTE.byzantinePurple} width={1.3} speed={4} />
       </mesh>
       <mesh position={[0.7, height - 0.5, 0.02]}>
         <planeGeometry args={[0.22, 0.66]} />
@@ -466,7 +476,7 @@ function Countryside() {
   )
 }
 
-export function CityPanorama() {
+export function CityPanorama({ names = false }) {
   const town = useMemo(() => buildTownscape({ seed: 7, houses: 1100, churches: 90 }), [])
 
   return (
@@ -491,6 +501,14 @@ export function CityPanorama() {
 
       <GalataShore />
       <FleetInTheHorn />
+
+      <Shallows />
+      <Sails />
+      <WallPennons />
+      <HearthSmoke />
+      <Gulls />
+      <CloudShadows />
+      {names && <PlaceNames />}
     </group>
   )
 }

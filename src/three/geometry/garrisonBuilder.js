@@ -1,7 +1,8 @@
 /**
  * The Byzantine garrison on the ramparts, built as one merged geometry.
  *
- * These figures never move, so there is no reason for each to be its own mesh.
+ * The line's stir — bobbing, shifting, leaning out — happens in the vertex
+ * shader (see `GarrisonMesh`), so there is no reason for each to be its own mesh.
  * A hundred defenders as separate components was six hundred draw calls, which
  * is the sort of thing that turns a lecture-room laptop into a slideshow.
  * Merged, the whole garrison costs one.
@@ -124,6 +125,29 @@ function defenderParts({ x, y, z, scale, varangian, lean, tone, rand }) {
   return parts
 }
 
+/** Tag a figure's vertices with its own rhythm and their height above its feet. */
+function sway(parts, phase, y) {
+  for (const g of parts) {
+    const pos = g.attributes.position
+    const a = new Float32Array(pos.count * 2)
+    for (let i = 0; i < pos.count; i++) {
+      a[i * 2] = phase
+      a[i * 2 + 1] = pos.getY(i) - y
+    }
+    g.setAttribute('aSway', new THREE.BufferAttribute(a, 2))
+  }
+  return parts
+}
+
+/** One defender on his own, for the squads that move. */
+export function buildDefender({ varangian = false, seed = 1, scale = 0.62 } = {}) {
+  const parts = defenderParts({ x: 0, y: 0, z: 0, scale, varangian, lean: 0, tone: 1.05, rand: rng(seed) })
+  const merged = mergeGeometries(parts, false)
+  parts.forEach((p) => p.dispose())
+  merged.computeVertexNormals()
+  return merged
+}
+
 function bannerParts({ x, y, z, scale, height = 2.6 }) {
   const parts = []
   const push = (g, hex) => {
@@ -161,7 +185,9 @@ export function buildGarrison({
   zTo,
   count = 12,
   banners = 2,
-  scale = 0.42,
+  // Near a crusader's size. At 0.42 the garrison were half the height of the
+  // men climbing toward them.
+  scale = 0.6,
   seed = 3,
 }) {
   const rand = rng(seed)
@@ -171,7 +197,7 @@ export function buildGarrison({
   for (let i = 0; i < count; i++) {
     const t = (i + 0.35 + rand() * 0.3) / count
     parts.push(
-      ...defenderParts({
+      ...sway(defenderParts({
         x: x + (rand() - 0.5) * 0.5,
         y,
         z: zFrom + span * t,
@@ -180,18 +206,18 @@ export function buildGarrison({
         lean: (rand() - 0.35) * 0.16,
         tone: 0.86 + rand() * 0.28,
         rand,
-      })
+      }), i * 1.7, y)
     )
   }
 
   for (let b = 0; b < banners; b++) {
     parts.push(
-      ...bannerParts({
+      ...sway(bannerParts({
         x: x - 0.25,
         y,
         z: zFrom + (span * (b + 1)) / (banners + 1),
         scale,
-      })
+      }), b * 2.3, y)
     )
   }
 

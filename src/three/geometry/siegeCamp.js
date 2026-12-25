@@ -96,117 +96,150 @@ function tentParts({ x, z, r, h, tone, flag }) {
  * arm up, over, and forward. The stone leaves as the head passes the top,
  * flying the way the head was travelling.
  *
- * So the loaded sling belongs on the *camp* side and the padded stop — which
- * the beam strikes at the end of its swing — on the wall side. That is what
+ * So the loaded sling belongs on the *camp* side and the hauling crew on the
+ * wall side. That is what
  * `facing: -1` gives here, and it is why the machines are built that way.
  */
 export const MANGONEL = {
-  /*
-   * The axle is higher and the cock shallower than they were, because the
-   * machine was standing in its own hole: at an axle of 1.95 and a cock of
-   * −0.66 the head of a 3.5 arm sits at −0.20 and the stone in its sling at
-   * −1.13. Both were underground.
-   *
-   * A cocked traction trebuchet rests its stone *on* the ground, which is what
-   * these numbers give: head at 0.86, stone at 0.23.
-   */
   axleY: 2.35,
   /** Beam angle when cocked: long arm hauled down behind the machine. */
-  cocked: -0.44,
-  /** Where the beam finishes, resting against the padded stop. */
-  loosed: 2.42,
+  cocked: -0.5,
+  /** Where the throw is spent. Past vertical, and nothing stops it there but
+   *  the crew: a traction engine has no buffer to slam into. */
+  loosed: 1.9,
   longArm: 3.5,
-  /** Sling length below the head, and how far the stone hangs. */
-  slingDrop: 0.7,
-  /** Where the padded crossbeam sits, so the beam actually strikes it. */
-  stopX: 1.15,
+  shortArm: 1.5,
+  /** The sling is a rope, hinged at the head of the arm. */
+  sling: 1.4,
+  /** The pouch's height when it lies on the ground, loaded. */
+  ground: 0.27,
+  /** Sling direction at release: whipped right over, past the arm. */
+  slingRelease: 1.78,
 
   /* ----------------------------------------------------------- timing */
-  swing: 0.26,
-  recoil: 0.22,
+  /** Long enough to see. At a quarter of a second the arm simply teleported. */
+  swing: 0.7,
+  /** Power of the ease-in: the crew's pull gathers. */
+  pull: 2.2,
   /** Fraction of the swing at which the sling lets go. */
-  release: 0.86,
-  flight: 0.46,
-  /** Beam rests loosed before the crew start hauling. */
-  rest: 1.1,
-  winch: 3.2,
+  release: 0.92,
+  flight: 0.72,
+  /** The arm sways to a stop before the crew start hauling. */
+  rest: 1.0,
+  winch: 2.6,
 }
 
-/** Cubic ease-in: a hauled beam is slowest at the start and fastest at the top. */
-const easeIn = (k) => k * k * k
+/** Smooth start and stop, for the crew hauling the arm back down. */
+const smooth = (k) => k * k * (3 - 2 * k)
 
 /**
  * The whole firing cycle as a pure function of time.
  *
- * This lives outside the component on purpose. It was written inside a
- * `useFrame`, where nothing can assert on it — and every error in it was found
- * by squinting at a still, which is how the beam came to stop half a unit above
- * the crossbeam it is supposed to strike, and how the stone came to launch from
- * the wrong side of the axle. `scripts/check-engines.mjs` now samples this
- * across the cycle and checks the things a screenshot cannot: that nothing
- * dips below ground, that the swing accelerates, that the stone leaves from the
- * head of the arm and arrives on the target.
+ * ── What was wrong ───────────────────────────────────────────────────────
  *
- * @param t seconds since the engine was loosed
- * @returns { angle, released, stone, puff, done }
+ * The sling and the hauling ropes were welded to the beam. When the arm went
+ * over, the pouch stood up above it on stiff cords like a flag, and the ropes
+ * swept round through the air with nobody on them. A sling is the whole trick
+ * of the machine: it lies on the ground pointing at the enemy, is dragged back
+ * and up as the arm rises, whips over faster than the arm does, and opens. So
+ * it is its own body here with its own angle.
+ *
+ * Angles are in the machine's plane, zero pointing away from the wall and
+ * increasing the way the arm throws. `sling` is measured the same way.
+ *
+ * @param t seconds since the engine was loosed; negative means standing ready
  */
 export function mangonelMotion(t, { facing = -1, origin = [0, 0, 0], target } = {}) {
   const M = MANGONEL
+  const sweep = M.loosed - M.cocked
   const releaseAt = M.swing * M.release
-  const releaseAngle = M.cocked + (M.loosed - M.cocked) * easeIn(M.release)
 
-  let angle
-  let done = false
-  if (t < 0) {
-    angle = M.cocked
-  } else if (t < M.swing) {
-    angle = M.cocked + (M.loosed - M.cocked) * easeIn(t / M.swing)
-  } else if (t < M.swing + M.recoil) {
-    // Caught at the stop, with one damped rebound. Without it the beam arrives
-    // at its limit and simply freezes, which looks like a dropped frame rather
-    // than like timber hitting a padded beam.
-    const k = (t - M.swing) / M.recoil
-    angle = M.loosed - (M.loosed - M.cocked) * 0.06 * Math.sin(Math.PI * k) * (1 - k)
-  } else if (t < M.swing + M.rest) {
-    angle = M.loosed
-  } else if (t < M.swing + M.rest + M.winch) {
-    // The crew hauling it back down: near enough a constant rate, which is
-    // what a windlass gives.
-    const k = (t - M.swing - M.rest) / M.winch
-    angle = M.loosed + (M.cocked - M.loosed) * k
-  } else {
-    angle = M.cocked
-    done = true
+  const armAt = (time) => {
+    if (time <= 0) return M.cocked
+    if (time < M.swing) return M.cocked + sweep * Math.pow(time / M.swing, M.pull)
+    const s = time - M.swing
+    if (s < M.rest) {
+      // Carries on past, at the speed it was going, and sways to rest.
+      const speed = (sweep * M.pull) / M.swing
+      return M.loosed + (speed / 9) * Math.exp(-4 * s) * Math.sin(9 * s) * (1 - s / M.rest)
+    }
+    const k = (s - M.rest) / M.winch
+    return k < 1 ? M.loosed + (M.cocked - M.loosed) * smooth(k) : M.cocked
   }
 
-  // The head of the long arm. The group is turned about Y, so the beam's local
-  // +x points along world −x when facing is −1 — which is why this multiplies
-  // by `facing` rather than adding.
-  const head = (a) => [
-    origin[0] + facing * Math.cos(a) * M.longArm,
-    origin[1] + M.axleY + Math.sin(a) * M.longArm,
-    origin[2],
-  ]
+  const headAt = (a) => [Math.cos(a) * M.longArm, M.axleY + Math.sin(a) * M.longArm]
+  const readyHead = headAt(M.cocked)
+  // Laid along the ground toward the wall, from the head of the cocked arm.
+  const readySling = -Math.PI + Math.asin((readyHead[1] - M.ground) / M.sling)
 
-  const released = t >= releaseAt
+  /** A sling cannot go through the turf: lay it along it instead. */
+  const onGround = (psi, headY) => {
+    if (headY + Math.sin(psi) * M.sling >= M.ground) return psi
+    const dip = Math.asin(Math.max(-1, Math.min(1, (M.ground - headY) / M.sling)))
+    if (Math.cos(psi) > 0) return dip
+    return psi > 0 ? Math.PI - dip : -Math.PI - dip
+  }
+
+  const slingAt = (time) => {
+    const headY = headAt(armAt(time))[1]
+    if (time <= 0) return readySling
+    if (time <= releaseAt) {
+      const q = Math.pow(time / releaseAt, M.pull * 1.25)
+      return onGround(readySling + (M.slingRelease - readySling) * q, headY)
+    }
+    // Empty, it flies on over the top and swings down to hang.
+    const hang = Math.PI * 1.5
+    const s = time - releaseAt
+    const free = hang + (M.slingRelease - hang) * Math.exp(-2.6 * s) * Math.cos(5 * s)
+    const k = Math.max(0, Math.min(1, (time - M.swing - M.rest) / M.winch))
+    const laid = readySling + Math.PI * 2
+    return onGround(free + (laid - free) * smooth(Math.max(0, (k - 0.45) / 0.55)), headY)
+  }
+
+  const angle = armAt(t)
+  const sling = slingAt(t)
+  const local = headAt(angle)
+  const world = ([lx, ly]) => [origin[0] + facing * lx, origin[1] + ly, origin[2]]
+  const pouchAt = (time) => {
+    const h = headAt(armAt(time))
+    const psi = slingAt(time)
+    return world([h[0] + Math.cos(psi) * M.sling, h[1] + Math.sin(psi) * M.sling])
+  }
+
+  const done = t >= M.swing + M.rest + M.winch
+  const released = t >= releaseAt && !done
   let stone = null
   let puff = null
 
-  if (target) {
+  if (!released) {
+    // In the pouch, and carried by it. The flying stone and the loaded stone
+    // are one object, so there is no swap to see.
+    stone = pouchAt(t)
+  } else if (target) {
     const ft = (t - releaseAt) / M.flight
-    if (ft >= 0 && ft <= 1) {
-      const from = head(releaseAngle)
-      stone = [
-        from[0] + (target[0] - from[0]) * ft,
-        from[1] + (target[1] - from[1]) * ft + Math.sin(Math.PI * ft) * 2.6,
-        from[2] + (target[2] - from[2]) * ft,
-      ]
+    if (ft <= 1) {
+      const from = pouchAt(releaseAt)
+      const arc = 4 * ft * (1 - ft) * 1.7
+      stone = [0, 1, 2].map((i) => from[i] + (target[i] - from[i]) * ft + (i === 1 ? arc : 0))
     }
-    const pt = (t - releaseAt - M.flight) / 0.6
+    const pt = (ft - 1) * (M.flight / 0.8)
     if (pt >= 0 && pt <= 1) puff = pt
   }
 
-  return { angle, released, stone, puff, done, head: head(angle) }
+  return {
+    angle,
+    sling,
+    released,
+    stone,
+    puff,
+    done,
+    head: world(local),
+    localHead: local,
+    /** The end the crew haul on, in the machine's own frame. */
+    tip: [-Math.cos(angle) * M.shortArm, M.axleY - Math.sin(angle) * M.shortArm],
+    /** How far down the crew have pulled: 0 standing, 1 on their haunches. */
+    haul: Math.max(0, Math.min(1, (angle - M.cocked) / sweep)),
+  }
 }
 
 /** Total length of one firing cycle, in seconds. */
@@ -215,7 +248,7 @@ export const MANGONEL_CYCLE = MANGONEL.swing + MANGONEL.rest + MANGONEL.winch
 /** When the stone strikes, in seconds after loosing. */
 export const MANGONEL_IMPACT = MANGONEL.swing * MANGONEL.release + MANGONEL.flight
 
-/** The parts that never move: sills, A-frames, axle, stop, windlass. */
+/** The parts that never move: sills, A-frames, axle. */
 function mangonelFrameParts({ x, z, facing = 1 }) {
   const parts = []
   const add = (g, hex, tone = 1) => {
@@ -257,96 +290,94 @@ function mangonelFrameParts({ x, z, facing = 1 }) {
   axle.translate(0, axleY, 0)
   add(axle, '#6d7178')
 
-  // The padded crossbeam the beam strikes, on the target side.
-  //
-  // Its height is solved from where the long arm actually finishes rather than
-  // guessed: it sat half a unit below the arm, so the beam swung up and froze
-  // in mid-air with nothing arresting it.
-  const dir = Math.tan(MANGONEL.loosed)
-  const restY = axleY + MANGONEL.stopX * Math.abs(Math.tan(Math.PI - MANGONEL.loosed))
-  void dir
-  const stop = new THREE.BoxGeometry(0.3, 0.3, 2.3)
-  stop.translate(-MANGONEL.stopX, restY - 0.24, 0)
-  add(stop, PALETTE.hullTimberDark)
-  const padding = new THREE.BoxGeometry(0.34, 0.2, 2.0)
-  padding.translate(-MANGONEL.stopX, restY - 0.09, 0)
-  add(padding, '#6f5f4a')
-
-  // Windlass for cocking the arm back down.
-  const drum = new THREE.CylinderGeometry(0.2, 0.2, 1.5, 8)
-  drum.rotateX(Math.PI / 2)
-  drum.translate(1.5, 0.55, 0)
-  add(drum, PALETTE.hullTimber)
-  for (const dz of [-0.85, 0.85]) {
-    const spoke = new THREE.BoxGeometry(0.08, 0.6, 0.08)
-    spoke.rotateX(0.6)
-    spoke.translate(1.5, 0.55, dz)
-    add(spoke, PALETTE.hullTimberDark)
-  }
-
   return parts
 }
 
-/**
- * The beam, sling and hauling ropes, built about the axle at the origin so a
- * parent group can simply rotate them. `withStone` drops the shot once it has
- * been loosed and the ball is flying on its own.
- */
-export function buildMangonelBeam({ withStone = true } = {}) {
+function finish(parts) {
+  const merged = mergeGeometries(parts, false)
+  parts.forEach((q) => q.dispose())
+  merged.computeVertexNormals()
+  return merged
+}
+
+/** The beam alone, built about the axle so a parent can simply rotate it. */
+export function buildMangonelBeam() {
+  const { longArm: L, shortArm: S } = MANGONEL
+  const long = new THREE.BoxGeometry(L, 0.22, 0.24)
+  long.translate(L / 2, 0, 0)
+  const short = new THREE.BoxGeometry(S, 0.28, 0.3)
+  short.translate(-S / 2, 0, 0)
+  // The bar at the hauling end that the ropes are made fast to.
+  const bar = new THREE.BoxGeometry(0.16, 0.16, 1.1)
+  bar.translate(-S, 0, 0)
+  return finish([
+    paint(long, PALETTE.hullTimber, 1.02),
+    paint(short, PALETTE.hullTimberDark, 1),
+    paint(bar, PALETTE.hullTimberDark, 0.9),
+  ])
+}
+
+/** The sling, lying along +x from its hinge at the head of the arm. */
+export function buildMangonelSling() {
+  const L = MANGONEL.sling
   const parts = []
-  const add = (g, hex, tone = 1) => parts.push(paint(g, hex, tone))
-  const L = MANGONEL.longArm
-
-  const longArm = new THREE.BoxGeometry(4.2, 0.22, 0.24)
-  longArm.translate(1.55, 0, 0)
-  add(longArm, PALETTE.hullTimber, 1.02)
-
-  const shortArm = new THREE.BoxGeometry(1.5, 0.26, 0.28)
-  shortArm.translate(-0.75, 0, 0)
-  add(shortArm, PALETTE.hullTimberDark)
-
-  // Sling hanging from the head of the long arm. Short, so that at the cocked
-  // angle the stone rests on the turf instead of below it.
-  for (const dz of [-0.22, 0.22]) {
-    const cord = new THREE.CylinderGeometry(0.028, 0.028, 0.55, 4)
-    cord.translate(L, -0.3, dz)
-    add(cord, PALETTE.rigging)
+  for (const dz of [-0.15, 0.15]) {
+    const cord = new THREE.CylinderGeometry(0.03, 0.03, L, 4)
+    cord.rotateZ(Math.PI / 2)
+    cord.translate(L / 2, 0, dz)
+    parts.push(paint(cord, PALETTE.rigging, 1))
   }
-  const pouch = new THREE.BoxGeometry(0.5, 0.16, 0.5)
-  pouch.translate(L, -0.62, 0)
-  add(pouch, '#6f5f4a')
-
-  if (withStone) {
-    const shot = new THREE.SphereGeometry(0.26, 8, 6)
-    shot.translate(L, -0.7, 0)
-    add(shot, '#8f8673', 0.95)
-  }
-
-  // Hauling ropes bunched at the short arm — this is a traction engine, and
-  // the ropes are how it is actually thrown.
-  for (let i = 0; i < 6; i++) {
-    const dz = -0.6 + (i / 5) * 1.2
-    const rope = new THREE.CylinderGeometry(0.022, 0.022, 1.9, 4)
-    rope.rotateZ(0.5)
-    rope.translate(-1.85, -0.85, dz)
-    add(rope, PALETTE.rigging, 0.9 + (i % 2) * 0.14)
-  }
-
-  const merged = mergeGeometries(parts, false)
-  parts.forEach((q) => q.dispose())
-  merged.computeVertexNormals()
-  return merged
+  const pouch = new THREE.BoxGeometry(0.14, 0.46, 0.5)
+  pouch.translate(L + 0.2, 0, 0)
+  parts.push(paint(pouch, '#6f5f4a', 1))
+  return finish(parts)
 }
 
-/** The frame alone, as one geometry. */
-export function buildMangonelFrame({ facing = -1 } = {}) {
-  const parts = mangonelFrameParts({ x: 0, z: 0, facing })
-  const merged = mergeGeometries(parts, false)
-  parts.forEach((q) => q.dispose())
-  merged.computeVertexNormals()
-  return merged
+/** Hauling ropes, one unit long, hanging down from the bar. */
+export function buildMangonelRopes() {
+  return finish(
+    [-0.45, -0.15, 0.15, 0.45].map((dz) => {
+      const rope = new THREE.CylinderGeometry(0.024, 0.024, 1, 4)
+      rope.translate(0, -0.5, dz)
+      return paint(rope, PALETTE.rigging, 1)
+    })
+  )
 }
 
+/** Where the crew stand, in the machine's frame, and how high they grip. */
+export const MANGONEL_CREW = { x: -2.05, grip: 1.3, crouch: 0.4 }
+
+/** Four men on the ropes, arms up, facing the machine. */
+export function buildMangonelCrew() {
+  const parts = []
+  const tunics = ['#7a6547', '#6b5a63', '#5f6a55', '#84603f']
+  ;[-0.75, -0.25, 0.25, 0.75].forEach((dz, i) => {
+    const dx = i % 2 ? -0.42 : 0
+    const add = (g, hex) => {
+      g.translate(dx, 0, dz)
+      parts.push(paint(g, hex, 0.95 + (i % 3) * 0.06))
+    }
+    const legs = new THREE.BoxGeometry(0.2, 0.42, 0.26)
+    legs.translate(0, 0.21, 0)
+    add(legs, '#4b4136')
+    const body = new THREE.CylinderGeometry(0.15, 0.24, 0.62, 8)
+    body.translate(0, 0.66, 0)
+    add(body, tunics[i])
+    const head = new THREE.SphereGeometry(0.14, 8, 6)
+    head.translate(0, 1.1, 0)
+    add(head, '#b08d6c')
+    const cap = new THREE.CylinderGeometry(0.11, 0.16, 0.1, 8)
+    cap.translate(0, 1.21, 0)
+    add(cap, '#8b9096')
+    for (const side of [-0.13, 0.13]) {
+      const arm = new THREE.BoxGeometry(0.08, 0.56, 0.08)
+      arm.rotateZ(-0.35)
+      arm.translate(0.12, 1.08, side)
+      add(arm, tunics[i])
+    }
+  })
+  return finish(parts)
+}
 
 /**
  * The camp: tents in lines, with the engines drawn off to one side of it.

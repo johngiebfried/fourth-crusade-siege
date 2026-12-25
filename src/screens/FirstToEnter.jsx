@@ -52,7 +52,7 @@ export default function FirstToEnter({ name, lane = 'land', faction = 'Indetermi
       {/* Dim the city so the name stands in front of it, not on it. */}
       <div className="first-vignette pointer-events-none absolute inset-0" />
 
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+      <div className="first-moment pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
         <div className="first-eyebrow display text-xl tracking-[0.35em] md:text-2xl" style={{ color: 'var(--gold-lit)' }}>
           First into Constantinople
         </div>
@@ -105,7 +105,7 @@ export default function FirstToEnter({ name, lane = 'land', faction = 'Indetermi
       {/* The gloss and the way on, kept low and quiet under the moment. */}
       <div className="first-footer absolute inset-x-0 bottom-0 flex flex-col items-center px-6 pb-8">
         {gloss && (
-          <div className="manuscript-scope vellum ink-frame-light mb-5 max-w-2xl px-6 py-1">
+          <div className="first-gloss manuscript-scope vellum ink-frame-light mb-5 max-w-2xl px-6 py-1">
             <Marginalia entry={gloss} />
           </div>
         )}

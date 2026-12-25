@@ -28,23 +28,23 @@ import * as THREE from 'three'
 export const SKIES = {
   /** Clear April morning over the Horn. */
   day: {
-    zenith: '#5d86b4',
-    horizon: '#cfd8dd',
-    haze: '#f3e6cc',
-    sun: [-0.72, 0.42, 0.35],
+    zenith: '#4a7cb8',
+    horizon: '#dcd9cf',
+    haze: '#ffe2b0',
+    sun: [-0.6, 0.32, 0.66],
   },
   /** Later in the day, over a field the army has already been thrown off. */
   late: {
-    zenith: '#7d8ba4',
-    horizon: '#e0cdae',
-    haze: '#f6d9a6',
-    sun: [-0.82, 0.24, 0.42],
+    zenith: '#50587e',
+    horizon: '#d9a47c',
+    haze: '#ffb566',
+    sun: [-0.62, 0.16, 0.7],
   },
   /** Seen from the Galata shore: more water in the air. */
   horn: {
-    zenith: '#5f83ad',
-    horizon: '#c8d4dc',
-    haze: '#eee2cc',
+    zenith: '#4d7bb0',
+    horizon: '#d6d8d6',
+    haze: '#ffe0b2',
     sun: [-0.6, 0.38, 0.5],
   },
 }

@@ -59,9 +59,9 @@ function CityLighting() {
     <>
       {/* Morning sun off the Marmara. */}
       <directionalLight
-        position={[-70, 90, 60]}
-        intensity={1.5}
-        color="#fff3dc"
+        position={[-96, 52, 58]}
+        intensity={2.0}
+        color="#ffdfae"
         castShadow
         shadow-mapSize={[shadowMapSize(), shadowMapSize()]}
         shadow-camera-left={-80}
@@ -71,21 +71,21 @@ function CityLighting() {
         shadow-camera-near={1}
         shadow-camera-far={280}
       />
-      <hemisphereLight args={['#cfe0f0', '#5d5b42', 0.95]} />
-      <ambientLight intensity={0.32} />
+      <hemisphereLight args={['#b9d0ee', '#5d5642', 0.8]} />
+      <ambientLight intensity={0.22} />
       <Atmosphere mood="day" near={120} far={330} radius={430} />
     </>
   )
 }
 
 /** Full-screen city shot. Purely decorative — it takes no pointer events. */
-export function CityBackdrop() {
+export function CityBackdrop({ names = false }) {
   return (
     <div className="absolute inset-0">
       <Canvas shadows dpr={DPR} gl={RENDERER_PROPS} onCreated={configureRenderer}>
         <IsoCamera />
         <CityLighting />
-        <CityPanorama />
+        <CityPanorama names={names} />
       </Canvas>
     </div>
   )

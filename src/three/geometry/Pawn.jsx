@@ -18,6 +18,8 @@ import { PALETTE } from '../palette.js'
 import { nameLabelTexture } from '../textures.js'
 import { pawnGeometry } from './pawnBuilder.js'
 import { factionFlagTexture } from '../factions.js'
+import { FlagMaterial } from './Materials.jsx'
+import { routeAt } from '../motion.js'
 
 const PAWN_SCALE = 0.71
 const DISSOLVE_SECONDS = 1.1
@@ -132,6 +134,10 @@ export function Pawn({
   bearer = false,
   highlight = null,
   muted = false,
+  /** A route from `motion.js`, followed from wherever he now stands. */
+  route = null,
+  /** Off for men being carried — a crew aboard a moving ship is not walking. */
+  gait = true,
 }) {
   const group = useRef()
   const bodyRef = useRef()
@@ -139,6 +145,8 @@ export function Pawn({
   const plate = useRef()
   const dissolveClock = useRef(0)
   const placed = useRef(false)
+  const trip = useRef({ route: null, start: [0, 0, 0], t: 0 })
+  const stride = useRef({ phase: 0 })
 
   const body = useMemo(() => pawnGeometry(faction), [faction])
   // Only the bearer carries cloth. Every man having a pennon on his spear made
@@ -163,10 +171,23 @@ export function Pawn({
     if (!g) return
     const t = state.clock.elapsedTime
 
+    const fromX = g.position.x
+    const fromZ = g.position.z
+    let doing = 'walk'
+
+    if (route !== trip.current.route) {
+      trip.current = { route, start: g.position.toArray(), t: 0 }
+    }
+
     // Place instantly on first frame, or when explicitly snapping.
     if (!placed.current || snap) {
       g.position.copy(target)
       placed.current = true
+    } else if (route) {
+      trip.current.t += delta
+      const at = routeAt(route, trip.current.start, trip.current.t)
+      g.position.set(...at.position)
+      doing = at.kind
     } else {
       g.position.x = THREE.MathUtils.damp(g.position.x, target.x, travelSpeed, delta)
       g.position.z = THREE.MathUtils.damp(g.position.z, target.z, travelSpeed, delta)
@@ -174,8 +195,35 @@ export function Pawn({
       g.position.y = THREE.MathUtils.damp(g.position.y, target.y, travelSpeed * 0.85, delta)
     }
 
-    // Idle sway so a staged army does not look frozen.
-    g.rotation.z = Math.sin(t * 1.4 + target.x) * 0.015
+    // The body moves; the name plate and the ring above and below it do not.
+    if (bodyRef.current && delta > 0) {
+      const b = bodyRef.current
+      const s = stride.current
+      const dx = g.position.x - fromX
+      const step = Math.hypot(dx, g.position.z - fromZ)
+      const speed = Math.min(1, step / delta / 3)
+      let lean = 0
+      let roll = Math.sin(t * 1.4 + target.x) * 0.015 // idle, so no one is frozen
+      let bob = 0
+      if (doing === 'climb') {
+        // Hand over hand: hips swinging side to side, chest to the rungs.
+        s.phase += delta * 9
+        lean = -0.24
+        roll = Math.sin(s.phase) * 0.17
+        bob = Math.abs(Math.cos(s.phase)) * 0.05
+      } else if (doing === 'fall') {
+        lean = 1.5
+        roll = 0.4
+      } else if (gait && speed > 0.08) {
+        s.phase += step * 3.4
+        lean = -Math.sign(dx || 1) * 0.2 * speed
+        roll = Math.sin(s.phase) * 0.1 * speed
+        bob = Math.abs(Math.sin(s.phase)) * 0.15 * speed
+      }
+      b.rotation.z = THREE.MathUtils.damp(b.rotation.z, lean, doing === 'fall' ? 5 : 10, delta)
+      b.rotation.x = THREE.MathUtils.damp(b.rotation.x, roll, 16, delta)
+      b.position.y = THREE.MathUtils.damp(b.position.y, bob, 24, delta)
+    }
 
     let opacity = 1
     if (dissolving) {
@@ -183,7 +231,7 @@ export function Pawn({
       const p = Math.min(1, dissolveClock.current / DISSOLVE_SECONDS)
       opacity = 1 - p
       // Drifts upward and apart as it goes.
-      g.position.y += p * delta * 1.6
+      if (!route) g.position.y += p * delta * 1.6
       if (bodyRef.current) bodyRef.current.scale.setScalar(PAWN_SCALE * (1 + p * 0.25))
     } else if (bodyRef.current) {
       bodyRef.current.scale.setScalar(PAWN_SCALE)
@@ -266,8 +314,8 @@ export function Pawn({
         {flag && (
           <group position={[0.44, 2.42, -0.04]} rotation={[0, -0.5, 0.05]}>
             <mesh position={[0.4, 0, 0]}>
-              <planeGeometry args={[0.78, 0.56]} />
-              <meshBasicMaterial map={flag} side={THREE.DoubleSide} toneMapped={false} />
+              <planeGeometry args={[0.78, 0.56, 8, 2]} />
+              <FlagMaterial map={flag} width={0.78} />
             </mesh>
           </group>
         )}

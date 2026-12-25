@@ -44,7 +44,32 @@ function hullProfile() {
  * One hull, its long axis along X, bow toward +X.
  * Returns a merged, vertex-coloured geometry.
  */
-export function buildHull({ length = 5.2, beam = 1.9, depth = 1.5 } = {}) {
+/** The oars of one hull, apart from it so that they can be rowed. */
+export function buildOars({ length = 5.2, beam = 1.9, depth = 1.5 } = {}) {
+  const parts = []
+  // Oars out along both sides. These ships are being rowed into position, not
+  // sailed, so the oars are the reason they are moving at all.
+  for (let i = 0; i < 6; i++) {
+    const x = -length * 0.22 + (i / 5) * length * 0.44
+    for (const side of [-1, 1]) {
+      const oar = new THREE.CylinderGeometry(0.035, 0.045, 2.5, 5)
+      oar.rotateX(side * 1.16)
+      oar.rotateZ(0.12)
+      oar.translate(x, depth * 0.98, side * (beam / 2) * 0.9)
+      parts.push(paint(oar, PALETTE.hullTimber))
+      const blade = new THREE.BoxGeometry(0.2, 0.5, 0.05)
+      blade.rotateX(side * 1.16)
+      blade.translate(x, depth * 0.32, side * (beam / 2 + 1.05))
+      parts.push(paint(blade, PALETTE.hullTimberDark))
+    }
+  }
+  const merged = mergeGeometries(parts, false)
+  parts.forEach((p) => p.dispose())
+  merged.computeVertexNormals()
+  return merged
+}
+
+export function buildHull({ length = 5.2, beam = 1.9, depth = 1.5, oars = true } = {}) {
   const parts = []
   const rand = (n) => Math.abs((Math.sin(n * 71.9) * 43758.5453) % 1)
 
@@ -116,22 +141,7 @@ export function buildHull({ length = 5.2, beam = 1.9, depth = 1.5 } = {}) {
     }
   }
 
-  // Oars out along both sides. These ships are being rowed into position, not
-  // sailed, so the oars are the reason they are moving at all.
-  for (let i = 0; i < 6; i++) {
-    const x = -length * 0.22 + (i / 5) * length * 0.44
-    for (const side of [-1, 1]) {
-      const oar = new THREE.CylinderGeometry(0.035, 0.045, 2.5, 5)
-      oar.rotateX(side * 1.16)
-      oar.rotateZ(0.12)
-      oar.translate(x, depth * 0.98, side * (beam / 2) * 0.9)
-      parts.push(paint(oar, PALETTE.hullTimber))
-      const blade = new THREE.BoxGeometry(0.2, 0.5, 0.05)
-      blade.rotateX(side * 1.16)
-      blade.translate(x, depth * 0.32, side * (beam / 2 + 1.05))
-      parts.push(paint(blade, PALETTE.hullTimberDark))
-    }
-  }
+  if (oars) parts.push(buildOars({ length, beam, depth }))
 
   const merged = mergeGeometries(parts, false)
   parts.forEach((p) => p.dispose())

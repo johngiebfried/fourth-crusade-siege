@@ -279,6 +279,7 @@ export default function App() {
 
   /* ------------------------------------------------------------ render */
 
+  const screen = () => {
   switch (gameState) {
     case 'opening':
       return (
@@ -347,4 +348,14 @@ export default function App() {
     default:
       return null
   }
+  }
+
+  return (
+    <>
+      {screen()}
+      {/* Each screen arrives through a turn of the page. Keyed, so it plays
+          again on every change and is inert the rest of the time. */}
+      <div key={`${gameState}-${currentRound}`} className="page-turn" aria-hidden />
+    </>
+  )
 }

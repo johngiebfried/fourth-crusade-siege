@@ -303,3 +303,45 @@ canvas {
   .first-vignette, .first-eyebrow, .first-staff, .first-flag, .first-name,
   .first-rule, .first-detail, .first-footer { animation: none; }
 }
+
+/* ------------------------------------------------- the picture on the page */
+
+/*
+ * The 3D and the vellum panels used to look like two products. A faint wash
+ * over every canvas — tooth of the skin, warmth, and edges a little browned —
+ * sits the picture in the page. Plain alpha rather than a blend mode, which
+ * would force the browser to re-blend the whole screen every frame.
+ */
+div:has(> canvas)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 48%, transparent 56%, rgba(58, 36, 16, 0.12) 84%, rgba(44, 26, 12, 0.32) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .22 0 0 0 0 .1 0 0 0 1.5 -.62'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23g)' opacity='.2'/%3E%3C/svg%3E"),
+    rgba(239, 214, 160, 0.045);
+}
+
+.page-turn {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background-color: var(--vellum);
+  background-image:
+    radial-gradient(ellipse at 18% 12%, rgba(255, 250, 236, 0.75), transparent 52%),
+    radial-gradient(ellipse at 84% 78%, rgba(196, 170, 124, 0.5), transparent 55%);
+  animation: page-turn 1100ms 150ms ease-in-out both;
+}
+@keyframes page-turn { from { opacity: 1 } to { opacity: 0; visibility: hidden } }
+@media (prefers-reduced-motion: reduce) { .page-turn { display: none } }
+
+/* On a short window the gloss gives way to the name, never the reverse. */
+@media (max-height: 860px) {
+  .first-gloss { display: none; }
+  .first-moment { padding-bottom: 96px; }
+}
+@media (max-height: 640px) {
+  .first-moment { zoom: 0.72; }
+}

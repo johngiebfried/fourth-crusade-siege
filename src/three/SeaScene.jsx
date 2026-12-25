@@ -18,6 +18,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { PALETTE } from './palette.js'
 import { buildWallLine, buildGround } from './geometry/wallBuilder.js'
 import { buildGarrison } from './geometry/garrisonBuilder.js'
+import { MasonryMaterial } from './geometry/Materials.jsx'
+import { Arrows } from './Arrows.jsx'
+import { GarrisonMesh } from './geometry/Defenders.jsx'
 import { RippleWater } from './geometry/Field.jsx'
 import * as kit from './geometry/buildingKit.js'
 import { buildCypresses } from './geometry/landmarks.js'
@@ -88,7 +91,7 @@ function SeaWall() {
 
   return (
     <mesh geometry={geometry} castShadow receiveShadow>
-      <meshLambertMaterial vertexColors flatShading />
+      <MasonryMaterial />
     </mesh>
   )
 }
@@ -411,11 +414,7 @@ function SeaGarrison() {
       }),
     []
   )
-  return (
-    <mesh geometry={geometry} castShadow>
-      <meshLambertMaterial vertexColors flatShading />
-    </mesh>
-  )
+  return <GarrisonMesh geometry={geometry} />
 }
 
 /** Static scenery for the sea lane. Contains no game state. */
@@ -430,6 +429,7 @@ export function SeaTerrain() {
       <SeaWall />
       <CityBehind />
       <SeaGarrison />
+      <Arrows from={[SEA_LANE.wallX - 0.8, SEA_HEIGHTS.wall + 0.9]} to={[SEA_LANE.approachX - 3, SEA_LANE.approachX + 5]} sink />
     </group>
   )
 }

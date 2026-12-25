@@ -24,8 +24,18 @@ import { PALETTE } from './palette.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { buildWallLine, buildGround, buildGatehouse } from './geometry/wallBuilder.js'
 import { buildGarrison } from './geometry/garrisonBuilder.js'
+import { MasonryMaterial } from './geometry/Materials.jsx'
+import { Arrows } from './Arrows.jsx'
+import { GarrisonMesh } from './geometry/Defenders.jsx'
 import { GrassField, MoatWater, Smoke, Mangonel } from './geometry/Field.jsx'
-import { buildSiegeCamp, buildMoatWorks, buildMangonelBeam, MANGONEL } from './geometry/siegeCamp.js'
+import {
+  buildSiegeCamp,
+  buildMoatWorks,
+  buildMangonelBeam,
+  buildMangonelSling,
+  buildMangonelRopes,
+  buildMangonelCrew,
+} from './geometry/siegeCamp.js'
 import { buildCityQuarter } from './geometry/landmarks.js'
 
 import {
@@ -179,10 +189,10 @@ function Walls() {
   return (
     <group>
       <mesh geometry={outer} castShadow receiveShadow>
-        <meshLambertMaterial vertexColors flatShading />
+        <MasonryMaterial />
       </mesh>
       <mesh geometry={inner} castShadow receiveShadow>
-        <meshLambertMaterial vertexColors flatShading />
+        <MasonryMaterial />
       </mesh>
     </group>
   )
@@ -250,7 +260,7 @@ function Gate({ doors = true }) {
 
   return (
     <mesh geometry={gate} castShadow receiveShadow>
-      <meshLambertMaterial vertexColors flatShading />
+      <MasonryMaterial />
     </mesh>
   )
 }
@@ -346,8 +356,15 @@ function MoatWorks() {
  * are turned round.
  */
 function Mangonels({ fire = 0 }) {
-  const beam = useMemo(() => buildMangonelBeam({ withStone: true }), [])
-  const beamEmpty = useMemo(() => buildMangonelBeam({ withStone: false }), [])
+  const parts = useMemo(
+    () => ({
+      beam: buildMangonelBeam(),
+      sling: buildMangonelSling(),
+      ropes: buildMangonelRopes(),
+      crew: buildMangonelCrew(),
+    }),
+    []
+  )
 
   return (
     <>
@@ -362,9 +379,7 @@ function Mangonels({ fire = 0 }) {
           // small thing where the moment wants a volley.
           fire={fire}
           target={[LANE.outerWallX, HEIGHTS.outerWall + 0.3, z + (i ? 2.5 : -2.5)]}
-          beamGeometry={beam}
-          beamEmptyGeometry={beamEmpty}
-          axleY={MANGONEL.axleY}
+          parts={parts}
         />
       ))}
     </>
@@ -437,16 +452,14 @@ function Garrisons() {
   return (
     <group>
       {[outer, inner, gate].map((g, i) => (
-        <mesh key={i} geometry={g} castShadow>
-          <meshLambertMaterial vertexColors flatShading />
-        </mesh>
+        <GarrisonMesh key={i} geometry={g} />
       ))}
     </group>
   )
 }
 
 /** Static scenery for the land lane. Contains no game state. */
-export function LandTerrain({ engineFire = 0, gateDoors = true }) {
+export function LandTerrain({ engineFire = 0, gateDoors = true, round = 1, archery = false }) {
   return (
     <group>
       <Ground />
@@ -480,6 +493,7 @@ export function LandTerrain({ engineFire = 0, gateDoors = true }) {
       <CityBackdrop />
 
       <Garrisons />
+      {archery && <Arrows from={[LANE.outerWallX - 0.6, HEIGHTS.outerWall + 0.9]} to={[-20, -15.8]} />}
 
       {/* Smoke standing over the city from the fires of the first assault. */}
       <Smoke
@@ -489,6 +503,18 @@ export function LandTerrain({ engineFire = 0, gateDoors = true }) {
           { x: LANE.cityX + 4, y: 5.5, z: 46, r: 2.4 },
         ]}
       />
+      {/* By the second assault the fires are nearer, and blacker. */}
+      {round > 1 && (
+        <Smoke
+          colour="#4d443c"
+          density={2.1}
+          plumes={[
+            { x: LANE.cityX + 3, y: 6, z: -20, r: 3.0 },
+            { x: LANE.cityX + 7, y: 7, z: 2, r: 3.6 },
+            { x: LANE.cityX + 5, y: 6, z: 24, r: 3.0 },
+          ]}
+        />
+      )}
     </group>
   )
 }

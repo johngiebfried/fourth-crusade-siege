@@ -23,6 +23,19 @@ import {
 } from '../three/lane.js'
 import { Pawn, DissolveBurst, plateLayout } from '../three/geometry/Pawn.jsx'
 import { SiegeLadder } from '../three/geometry/SiegeLadder.jsx'
+import { LadderDefenders } from '../three/geometry/Defenders.jsx'
+import {
+  PLANK,
+  REPELLED_AT,
+  approachRoute,
+  climbSeconds,
+  onLadder,
+  repelledRoute,
+  routeSeconds,
+  successRoute,
+} from '../three/motion.js'
+import { MANGONEL_IMPACT } from '../three/geometry/siegeCamp.js'
+import { moveCamera } from '../three/CameraMove.js'
 import { Die } from '../three/geometry/Die.jsx'
 import { RENDERER_PROPS, configureRenderer, DPR, shadowMapSize } from '../three/renderer.js'
 import { StageBanner, RollReadout, Prompt, RollCall, rollCallEntries } from './AssaultHud.jsx'
@@ -36,7 +49,7 @@ const BEAT = {
   hold: 1300, // settled number held on screen
   resolve: 2300, // climb or dissolve
   /** Sling to impact, from the engine's own timing. */
-  impact: 700,
+  impact: 1360,
 }
 
 /**
@@ -145,8 +158,10 @@ function diePositionFor(level, pawnPos) {
  * Its numbers live in `three/lane.js` so `scripts/check-scene.mjs` can assert
  * that no framing ever puts the camera inside masonry, at any aspect ratio.
  */
-function CameraRig({ focus }) {
+function CameraRig({ focus, watch, engineFire }) {
   const camRef = useRef()
+  const look = useRef(null)
+  const shot = useRef({ fire: 0, at: -9 })
   const size = useThree((state) => state.size)
   const scene = useThree((state) => state.scene)
   const aspect = Math.max(0.5, size.width / Math.max(1, size.height))
@@ -166,13 +181,15 @@ function CameraRig({ focus }) {
     }
   }, [focus, aspect])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const cam = camRef.current
     if (!cam) return
-    cam.position.x = THREE.MathUtils.damp(cam.position.x, frame.pos.x, 1.5, delta)
-    cam.position.y = THREE.MathUtils.damp(cam.position.y, frame.pos.y, 1.5, delta)
-    cam.position.z = THREE.MathUtils.damp(cam.position.z, frame.pos.z, 1.5, delta)
-    cam.lookAt(frame.look)
+    const t = state.clock.elapsedTime
+    if (!look.current) look.current = frame.look.clone()
+    if (shot.current.fire !== engineFire) shot.current = { fire: engineFire, at: t + MANGONEL_IMPACT }
+    const since = t - shot.current.at
+    const shake = since > 0 && since < 0.5 ? 1 - since / 0.5 : 0
+    moveCamera(cam, look.current, frame, watch, 1.7, delta, shake, t)
 
     // Fog tracks the camera; fixed planes wash the lane out as soon as a
     // narrow viewport pushes the camera back.
@@ -209,12 +226,13 @@ function Lighting({ round = 1 }) {
   const late = round > 1
   return (
     <>
-      {/* A low April sun coming over the Golden Horn; lower still on a second
-          assault, when the day has worn on. */}
+      {/* Low, warm and raking along the wall rather than square on to it, so
+          every tower throws a shadow down the curtain and the courses stand
+          out. Square on, the same masonry was one flat beige slab. */}
       <directionalLight
-        position={late ? [-40, 17, 22] : [-34, 30, 16]}
-        intensity={late ? 1.35 : 1.65}
-        color={late ? '#ffd9a8' : '#fff2d8'}
+        position={late ? [-58, 24, 66] : [-56, 42, 62]}
+        intensity={late ? 2.0 : 2.15}
+        color={late ? '#ffb478' : '#ffe0ae'}
         castShadow
         shadow-mapSize={[shadowMapSize(), shadowMapSize()]}
         shadow-camera-left={-46}
@@ -222,10 +240,10 @@ function Lighting({ round = 1 }) {
         shadow-camera-top={46}
         shadow-camera-bottom={-46}
         shadow-camera-near={1}
-        shadow-camera-far={160}
+        shadow-camera-far={230}
       />
-      <hemisphereLight args={late ? ['#b9bcc6', '#6d6448', 0.55] : ['#c4d6ea', '#7b7256', 0.68]} />
-      <ambientLight intensity={late ? 0.3 : 0.22} />
+      <hemisphereLight args={late ? ['#a9aecb', '#6e5a48', 0.85] : ['#b4cbea', '#7b6a4e', 0.58]} />
+      <ambientLight intensity={late ? 0.34 : 0.2} />
       {/* Sky and aerial perspective from one palette, so the far towers fade
           into the colour that is actually behind them. */}
       <Atmosphere mood={round > 1 ? 'late' : 'day'} near={38} far={165} radius={330} />
@@ -235,12 +253,31 @@ function Lighting({ round = 1 }) {
 
 /* ------------------------------------------------------------------ scene */
 
+/** Boards thrown over the counterscarp and the ditch, where he crosses. */
+function Boards({ z }) {
+  return PLANK.slice(1).map(([x, y], i) => {
+    const [px, py] = PLANK[i]
+    return (
+      <mesh
+        key={i}
+        position={[(x + px) / 2, (y + py) / 2 - 0.05, z]}
+        rotation={[0, 0, Math.atan2(y - py, x - px)]}
+        castShadow
+        receiveShadow
+      >
+        <boxGeometry args={[Math.hypot(x - px, y - py) + 0.1, 0.09, 0.8]} />
+        <meshLambertMaterial color="#6b4f35" flatShading />
+      </mesh>
+    )
+  })
+}
+
 function AssaultScene({ pawns, ladders, activeRoll, bursts, focus, round, engineFire, onPawnClick }) {
   return (
     <>
-      <CameraRig focus={focus} />
+      <CameraRig focus={focus} watch={activeRoll?.watch} engineFire={engineFire} />
       <Lighting round={round} />
-      <LandTerrain engineFire={engineFire} />
+      <LandTerrain engineFire={engineFire} round={round} gateDoors={focus !== 'city-gates'} archery />
 
       {pawns.map((p) => (
         <Pawn
@@ -260,6 +297,7 @@ function AssaultScene({ pawns, ladders, activeRoll, bursts, focus, round, engine
           bearer={p.bearer}
           highlight={p.highlight}
           muted={p.muted}
+          route={p.route}
           onClick={() => onPawnClick(p.id)}
         />
       ))}
@@ -275,6 +313,18 @@ function AssaultScene({ pawns, ladders, activeRoll, bursts, focus, round, engine
         />
       ))}
 
+      {ladders.map((l) => (
+        <LadderDefenders
+          key={`d-${l.key}`}
+          position={l.parapet}
+          aim={onLadder(l, REPELLED_AT)}
+          phase={l.phase === 'falling' ? 'repel' : l.phase === 'up' ? 'overrun' : 'fight'}
+        />
+      ))}
+      {ladders.filter((l) => l.boards).map((l) => (
+        <Boards key={`b-${l.key}`} z={l.position[2]} />
+      ))}
+
       {bursts.map((b) => (
         <DissolveBurst key={b.key} position={b.position} />
       ))}
@@ -284,7 +334,7 @@ function AssaultScene({ pawns, ladders, activeRoll, bursts, focus, round, engine
           position={activeRoll.diePosition}
           value={activeRoll.entry.roll}
           rolling={activeRoll.phase === 'tumbling'}
-          scale={1.15}
+          scale={1.7}
         />
       )}
     </>
@@ -300,6 +350,7 @@ export default function LandAssault({ stages, round = 1, onComplete }) {
   const [dissolvingIds, setDissolvingIds] = useState(() => new Set())
   const [goneIds, setGoneIds] = useState(() => new Set())
   const [activeRoll, setActiveRoll] = useState(null)
+  const [route, setRoute] = useState(null) // { id, route } for the man on the move
   const [bursts, setBursts] = useState([])
   const [ladders, setLadders] = useState([])
   const [busy, setBusy] = useState(false)
@@ -400,12 +451,13 @@ export default function LandAssault({ stages, round = 1, onComplete }) {
     () =>
       basePawns.map((p) => ({
         ...p,
+        route: route?.id === p.id ? route.route : null,
         highlight: p.id === activeId ? 'active' : !activeId && p.id === nextUnresolved ? 'next' : null,
         // Between rolls too: the roll-call carries every name at a size the
         // room can read, so the scene only has to point at one man.
         muted: p.id !== (activeId ?? nextUnresolved),
       })),
-    [basePawns, activeId, nextUnresolved]
+    [basePawns, activeId, nextUnresolved, route]
   )
 
   const rollCall = useMemo(
@@ -445,14 +497,40 @@ export default function LandAssault({ stages, round = 1, onComplete }) {
       if (ladder) {
         setLadders((l) => [
           ...l,
-          { key: `${stage.key}-${playerId}`, playerId, phase: 'rising', ...ladder },
+          {
+            key: `${stage.key}-${playerId}`,
+            playerId,
+            phase: 'rising',
+            boards: stage.key === 'first-wall',
+            parapet:
+              stage.key === 'first-wall'
+                ? [LANE.outerWallX - 0.2, HEIGHTS.outerWall, pawnPos[2]]
+                : [LANE.innerWallX - 0.4, HEIGHTS.innerWall, pawnPos[2]],
+            ...ladder,
+          },
         ])
       }
+
+      // He runs for the wall as the die is thrown, whatever it is going to say,
+      // and waits at the foot until it has spoken and any stone has landed.
+      setRoute({
+        id: playerId,
+        route: approachRoute(stage.key, pawnPos, ladder, climbAt / 1000 - 0.2),
+      })
+      const up = entry.success
+        ? successRoute(ladder, positionFor(level + 1, slots.get(playerId) ?? 0, stageIds.length))
+        : ladder && repelledRoute(ladder)
+      // The moment he is thrown off: part way up the ladder, or at the gate.
+      const knock = ladder ? climbSeconds(ladder) * REPELLED_AT * 1000 : 0
+      const tail = entry.success
+        ? Math.max(BEAT.resolve, routeSeconds(up) * 1000 + 250)
+        : knock + 1500
 
       setActiveRoll({
         entry,
         phase: 'tumbling',
         diePosition: diePositionFor(level, pawnPos),
+        watch: ladder ? onLadder(ladder, 0.5) : [LANE.gateX - 2, 2, 0],
       })
 
       // Die lands, number is held, then the token acts on it.
@@ -467,22 +545,28 @@ export default function LandAssault({ stages, round = 1, onComplete }) {
       }
 
       setTimeout(() => {
-        if (entry.success) {
-          setLevels((l) => ({ ...l, [playerId]: level + 1 }))
-          setLadders((l) =>
-            l.map((x) => (x.playerId === playerId && x.phase === 'rising' ? { ...x, phase: 'up' } : x))
-          )
-        } else {
-          setDissolvingIds((d) => new Set(d).add(playerId))
-          setBursts((b) => [...b, { key: `${playerId}-${Date.now()}`, position: pawnPos }])
-          setLadders((l) =>
-            l.map((x) =>
-              x.playerId === playerId && x.phase === 'rising' ? { ...x, phase: 'falling' } : x
-            )
-          )
-        }
+        if (up) setRoute({ id: playerId, route: up })
+        if (entry.success) setLevels((l) => ({ ...l, [playerId]: level + 1 }))
         setResolvedIds((r) => new Set(r).add(playerId))
       }, climbAt)
+
+      const setLadderPhase = (phase) =>
+        setLadders((l) =>
+          l.map((x) => (x.playerId === playerId && x.phase === 'rising' ? { ...x, phase } : x))
+        )
+      if (entry.success) {
+        // The defenders break as he comes over the top, not before.
+        setTimeout(() => setLadderPhase('up'), climbAt + (ladder ? climbSeconds(ladder) * 850 : 0))
+      } else {
+        setTimeout(() => {
+          setDissolvingIds((d) => new Set(d).add(playerId))
+          const at = ladder
+            ? onLadder(ladder, REPELLED_AT)
+            : [LANE.gateX - LANE.gateWidth / 2 - 1.1, 0, 0]
+          setBursts((b) => [...b, { key: `${playerId}-${Date.now()}`, position: at }])
+          setLadderPhase('falling')
+        }, climbAt + knock)
+      }
 
       setTimeout(() => {
         if (!entry.success) {
@@ -493,6 +577,7 @@ export default function LandAssault({ stages, round = 1, onComplete }) {
             return n
           })
         }
+        setRoute(null)
         setActiveRoll(null)
         setBusy(false)
 
@@ -508,7 +593,7 @@ export default function LandAssault({ stages, round = 1, onComplete }) {
             1400
           )
         }
-      }, climbAt + BEAT.resolve)
+      }, climbAt + tail)
     },
     [stage, busy, resolvedIds, levels, slots, stageIds, advanceStage]
   )

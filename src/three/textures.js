@@ -110,3 +110,36 @@ export function skyTexture(top = PALETTE.skyTop, horizon = PALETTE.skyHorizon) {
   texture.colorSpace = THREE.SRGBColorSpace
   return texture
 }
+
+const mapLabels = new Map()
+
+/**
+ * A place name lettered straight on to the map: rubric over land, pale over
+ * water, with a soft halo of the opposite tone so it reads over rooftops.
+ */
+export function mapLabelTexture(name, sea = false) {
+  if (mapLabels.has(name)) return mapLabels.get(name)
+  const px = 72
+  const pad = 22
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  const font = `${px}px Hand, "Iowan Old Style", Georgia, serif`
+  ctx.font = font
+  canvas.width = Math.ceil(ctx.measureText(name).width) + pad * 2
+  canvas.height = px + pad * 2
+  ctx.font = font
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 11
+  ctx.strokeStyle = sea ? 'rgba(14, 40, 52, 0.7)' : 'rgba(247, 238, 217, 0.92)'
+  ctx.strokeText(name, canvas.width / 2, canvas.height / 2)
+  ctx.fillStyle = sea ? '#f1e8cf' : '#8e211c'
+  ctx.fillText(name, canvas.width / 2, canvas.height / 2)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  const entry = { texture, aspect: canvas.width / canvas.height }
+  mapLabels.set(name, entry)
+  return entry
+}

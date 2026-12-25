@@ -522,7 +522,7 @@ export default function Opening({ round = 1, roster: existingRoster = null, onCo
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#1c1512]">
-      <CityBackdrop />
+      <CityBackdrop names />
 
       <div className="pointer-events-none absolute inset-0 flex items-start justify-center overflow-y-auto py-8">
         {body()}

@@ -7,11 +7,11 @@
  * textures at all — just code driving vertices and colour.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { mangonelMotion } from './siegeCamp.js'
+import { mangonelMotion, MANGONEL, MANGONEL_CREW } from './siegeCamp.js'
 
 /** A tuft of a few crossed blades. */
 function buildTuft() {
@@ -310,7 +310,7 @@ export function SinkRing({ position }) {
  * Soft geometry rather than a texture: overlapping low-opacity spheres,
  * turning slowly and rising.
  */
-export function Smoke({ plumes = [] }) {
+export function Smoke({ plumes = [], colour = '#a9a49b', density = 1 }) {
   const group = useRef()
 
   useFrame((state) => {
@@ -333,9 +333,9 @@ export function Smoke({ plumes = [] }) {
             >
               <sphereGeometry args={[p.r * (1 - j * 0.13), 9, 7]} />
               <meshBasicMaterial
-                color="#a9a49b"
+                color={colour}
                 transparent
-                opacity={0.16 - j * 0.028}
+                opacity={(0.16 - j * 0.028) * density}
                 depthWrite={false}
               />
             </mesh>
@@ -369,74 +369,91 @@ export function Smoke({ plumes = [] }) {
  * classroom projector, not a ballistics exercise. The arc is chosen to look
  * right and to arrive where it should.
  */
-export function Mangonel({
-  position,
-  facing = -1,
-  fire = 0,
-  target,
-  beamGeometry,
-  beamEmptyGeometry,
-  axleY,
-}) {
+export function Mangonel({ position, facing = -1, fire = 0, target, parts }) {
   const beam = useRef()
+  const sling = useRef()
+  const ropes = useRef()
+  const crew = useRef()
   const stone = useRef()
   const puff = useRef()
-  const clock = useRef(null)
-  const [loaded, setLoaded] = useState(true)
+  const rubble = useRef()
+  const clock = useRef(-1)
 
   // A change of `fire` starts a shot. A counter rather than a boolean means
   // repeated shots re-trigger cleanly without a reset in between.
   useEffect(() => {
-    if (fire > 0) {
-      clock.current = 0
-      setLoaded(true)
-    }
+    if (fire > 0) clock.current = 0
   }, [fire])
 
-  useFrame((_, delta) => {
-    if (clock.current === null) return
-    clock.current += delta
+  useFrame((state, delta) => {
+    if (clock.current >= 0) clock.current += delta
 
     // All of the motion lives in `mangonelMotion`, outside this component,
     // so that it can be sampled and asserted on. See check-engines.mjs.
     const m = mangonelMotion(clock.current, { facing, origin: position, target })
+    if (m.done) clock.current = -1
 
-    if (beam.current) beam.current.rotation.z = m.angle
-    if (loaded && m.released) setLoaded(false)
+    beam.current.rotation.z = m.angle
+    sling.current.position.set(m.localHead[0], m.localHead[1], 0)
+    sling.current.rotation.z = m.sling
 
-    if (stone.current) {
-      stone.current.visible = Boolean(m.stone)
-      if (m.stone) stone.current.position.set(...m.stone)
+    // The ropes run from the end of the arm to the men's hands, wherever each
+    // of those is; the men go down with the pull.
+    const breath = Math.sin(state.clock.elapsedTime * 1.7 + position[2]) * 0.012
+    crew.current.scale.y = 1 - m.haul * 0.36 + breath
+    crew.current.rotation.z = m.haul * 0.16
+    const grip = MANGONEL_CREW.grip + (MANGONEL_CREW.crouch - MANGONEL_CREW.grip) * m.haul
+    const dx = MANGONEL_CREW.x + 0.15 - m.tip[0]
+    const dy = grip - m.tip[1]
+    ropes.current.position.set(m.tip[0], m.tip[1], 0)
+    ropes.current.scale.y = Math.hypot(dx, dy)
+    ropes.current.rotation.z = Math.atan2(dx, -dy)
+
+    stone.current.visible = Boolean(m.stone)
+    if (m.stone) {
+      stone.current.position.set(...m.stone)
+      if (m.released) stone.current.rotation.z -= delta * 7
     }
 
-    if (puff.current) {
-      puff.current.visible = m.puff !== null
-      if (m.puff !== null) {
-        puff.current.position.set(...target)
-        const sc = 0.35 + m.puff * 1.9
-        puff.current.scale.set(sc, sc * 0.8, sc)
-        puff.current.material.opacity = 0.55 * (1 - m.puff)
-      }
-    }
-
-    if (m.done) {
-      clock.current = null
-      setLoaded(true)
+    puff.current.visible = m.puff !== null
+    rubble.current.visible = m.puff !== null
+    if (m.puff !== null) {
+      const sc = 0.4 + Math.sqrt(m.puff) * 2.1
+      puff.current.position.set(target[0] - 0.4, target[1] + m.puff * 0.7, target[2])
+      puff.current.scale.set(sc, sc * 0.8, sc)
+      puff.current.material.opacity = 0.6 * (1 - m.puff)
+      // Chips of masonry, thrown back toward the camp and falling.
+      const s = m.puff * 0.8
+      rubble.current.children.forEach((c, i) => {
+        c.position.set(
+          target[0] - 0.6 - s * (1.4 + (i % 3) * 1.1),
+          Math.max(0.1, target[1] + s * (2.2 + (i % 2) * 1.6) - 9 * s * s),
+          target[2] + (i - 2.5) * 0.8 * s
+        )
+        c.rotation.set(s * 9 + i, s * 6, i)
+      })
     }
   })
 
   return (
     <group>
       <group position={position} rotation={[0, facing > 0 ? 0 : Math.PI, 0]}>
-        <group ref={beam} position={[0, axleY, 0]}>
-          <mesh geometry={loaded ? beamGeometry : beamEmptyGeometry} castShadow>
-            <meshLambertMaterial vertexColors flatShading />
-          </mesh>
-        </group>
+        <mesh ref={beam} geometry={parts.beam} position={[0, MANGONEL.axleY, 0]} castShadow>
+          <meshLambertMaterial vertexColors flatShading />
+        </mesh>
+        <mesh ref={sling} geometry={parts.sling} castShadow>
+          <meshLambertMaterial vertexColors flatShading />
+        </mesh>
+        <mesh ref={ropes} geometry={parts.ropes}>
+          <meshLambertMaterial vertexColors flatShading />
+        </mesh>
+        <mesh ref={crew} geometry={parts.crew} position={[MANGONEL_CREW.x, 0, 0]} castShadow>
+          <meshLambertMaterial vertexColors flatShading />
+        </mesh>
       </group>
 
-      <mesh ref={stone} visible={false} castShadow>
-        <sphereGeometry args={[0.26, 8, 6]} />
+      <mesh ref={stone} castShadow>
+        <dodecahedronGeometry args={[0.27, 0]} />
         <meshLambertMaterial color="#8f8673" flatShading />
       </mesh>
 
@@ -444,6 +461,14 @@ export function Mangonel({
         <sphereGeometry args={[1, 10, 8]} />
         <meshBasicMaterial color="#cfc4ac" transparent opacity={0.5} depthWrite={false} />
       </mesh>
+      <group ref={rubble} visible={false}>
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <mesh key={i}>
+            <boxGeometry args={[0.24, 0.18, 0.2]} />
+            <meshLambertMaterial color="#a89a7c" flatShading />
+          </mesh>
+        ))}
+      </group>
     </group>
   )
 }
